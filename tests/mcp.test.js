@@ -155,6 +155,15 @@ test('an idle scan is dropped, never during a call, and the next call scans agai
   assert.deepEqual(client.replies.map((r) => r.id), [0, 1, 2]);
 });
 
+test('a cancelled call that never gets a reply does not hold off the idle stop', async (t) => {
+  const client = launch(t, gitRepo().dir, { idleMs: 150 });
+  await client.ask(INITIALIZE);
+  client.send(INITIALIZED);
+  const { pid } = await client.ask(call(1));
+  client.send(call(2, { delay: 60_000 }), { method: 'notifications/cancelled', params: { requestId: 2 } });
+  await until('the idle stop', () => client.stopped().includes(pid));
+});
+
 test('outside a git repository calls are answered without scanning the directory', async (t) => {
   const dir = temp('plain');
   const client = launch(t, dir);

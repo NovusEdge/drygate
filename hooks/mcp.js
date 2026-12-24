@@ -100,7 +100,7 @@ function startServer(dir) {
 
   // detached gives it a process group to signal: the npm jscpd is a node wrapper
   // that does not pass signals on to the binary it runs.
-  const started = spawn(cmd, args, {
+  const started = spawn(jscpd.quote(cmd), args.map(jscpd.quote), {
     cwd: dir,
     stdio: ['pipe', 'pipe', 'inherit'],
     shell: windows,
@@ -159,6 +159,10 @@ function sendQueued() {
       if (m.method === 'initialize') [initializeLine, initializeId] = [line, m.id];
       if (m.method === 'notifications/initialized') initializedLine = line;
       if (m.method && m.id != null) inFlight.set(m.id, m.method === 'tools/call');
+      // MCP lets a server send no reply to a cancelled request. jscpd 5.4.2
+      // still replies, but an id left here would hold off the idle stop for
+      // the rest of the session.
+      if (m.method === 'notifications/cancelled') inFlight.delete(m.params?.requestId);
     }
     server.stdin.write(line);
   }

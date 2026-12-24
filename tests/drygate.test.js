@@ -12,6 +12,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+const jscpd = require('../hooks/jscpd');
+
 const HOOK = path.join(__dirname, '..', 'hooks', 'drygate.js');
 
 if (!process.env.DRYGATE_JSCPD) {
@@ -28,6 +30,28 @@ if (!process.env.DRYGATE_JSCPD) {
 test('the jscpd drygate runs is 5.4 or newer', () => {
   const r = spawnSync(process.env.DRYGATE_JSCPD, ['--version'], { encoding: 'utf8', shell: process.platform === 'win32' });
   assert.match(r.stdout, /jscpd 5\.([4-9]|\d\d)\./);
+});
+
+// hooks/mcp.js answers the client's handshake from a jscpd in an empty
+// directory, and stops a jscpd by closing its stdin. A jscpd whose handshake
+// depended on the scanned files, or that outlived its stdin, would break both.
+test('jscpd --mcp gives the same handshake in an empty directory as in a repository, and exits when stdin closes', () => {
+  const { dir } = repo({ 'a.js': PARSER, 'b.js': PARSER });
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'drygate-empty-'));
+  const config = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'drygate-data-')), 'mcp.json');
+  const args = ['--mcp', '.', ...jscpd.config(dir, config)];
+  const message = (m) => JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n';
+  const input =
+    message({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } } }) +
+    message({ method: 'notifications/initialized' }) +
+    message({ id: 2, method: 'tools/list' });
+  const handshake = (cwd) =>
+    spawnSync(process.env.DRYGATE_JSCPD, args, { cwd, input, encoding: 'utf8', shell: process.platform === 'win32', timeout: 30_000 });
+
+  const inRepo = handshake(dir);
+  assert.equal(inRepo.status, 0, inRepo.stderr);
+  assert.deepEqual(inRepo.stdout.trim().split('\n').map((line) => JSON.parse(line).id), [1, 2]);
+  assert.equal(handshake(empty).stdout, inRepo.stdout);
 });
 
 const PARSER = `export function parseUser(input) {
