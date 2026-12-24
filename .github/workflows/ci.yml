@@ -15,7 +15,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
-      - run: node --test tests/drygate.test.js
+      - run: node --test tests/drygate.test.js tests/mcp.test.js
 
       # Codex and Claude Code read separate manifests; a release that bumps one
       # leaves the other tool on the old version.
