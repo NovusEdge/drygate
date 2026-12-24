@@ -147,4 +147,4 @@ function config(root, file, more = []) {
   return ['-c', file];
 }
 
-module.exports = { VERSION, run, dataDir, command, gitRoot, git, config };
+module.exports = { VERSION, quote, run, dataDir, command, gitRoot, git, config };
