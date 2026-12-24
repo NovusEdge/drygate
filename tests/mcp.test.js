@@ -88,6 +88,7 @@ function launch(t, dir, { data = temp('data'), idleMs } = {}) {
       await until(`the reply to request ${message.id}`, () => replies.some((r) => r.id === message.id));
       return replies.find((r) => r.id === message.id).result;
     },
+    started: () => events('start'),
     startedIn: () => events('start').map((e) => e.cwd),
     stopped: () => events('stop').map((e) => e.pid),
     configs: () => fs.readdirSync(data).filter((f) => f.startsWith('mcp-')),
@@ -156,11 +157,12 @@ test('an idle scan is dropped, never during a call, and the next call scans agai
 });
 
 test('a cancelled call that never gets a reply does not hold off the idle stop', async (t) => {
-  const client = launch(t, gitRepo().dir, { idleMs: 150 });
-  await client.ask(INITIALIZE);
-  client.send(INITIALIZED);
-  const { pid } = await client.ask(call(1));
-  client.send(call(2, { delay: 60_000 }), { method: 'notifications/cancelled', params: { requestId: 2 } });
+  const { dir } = gitRepo();
+  const client = launch(t, dir, { idleMs: 150 });
+  client.send(INITIALIZE, INITIALIZED, call(1, { delay: 60_000 }), { method: 'notifications/cancelled', params: { requestId: 1 } });
+  // The server in the repository is the one that got the cancelled call.
+  await until('the scan to start', () => client.started().some((e) => e.cwd === dir));
+  const { pid } = client.started().find((e) => e.cwd === dir);
   await until('the idle stop', () => client.stopped().includes(pid));
 });
 

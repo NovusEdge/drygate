@@ -49,9 +49,12 @@ test('jscpd --mcp gives the same handshake in an empty directory as in a reposit
     spawnSync(process.env.DRYGATE_JSCPD, args, { cwd, input, encoding: 'utf8', shell: process.platform === 'win32', timeout: 30_000 });
 
   const inRepo = handshake(dir);
+  const inEmpty = handshake(empty);
+  // A jscpd that outlives its stdin is killed at the timeout and has no status.
   assert.equal(inRepo.status, 0, inRepo.stderr);
+  assert.equal(inEmpty.status, 0, inEmpty.stderr);
   assert.deepEqual(inRepo.stdout.trim().split('\n').map((line) => JSON.parse(line).id), [1, 2]);
-  assert.equal(handshake(empty).stdout, inRepo.stdout);
+  assert.equal(inEmpty.stdout, inRepo.stdout);
 });
 
 const PARSER = `export function parseUser(input) {
