@@ -79,6 +79,20 @@ On a 193,000-line C# repository, a stop that has to scan takes about 2.5 seconds
 with nothing changed about 0.15 seconds. Session start returns in about 0.1 seconds; its
 snapshot finishes in the background a few seconds later.
 
+## When the MCP server scans
+
+jscpd's MCP server keeps its scan in memory, from tens of MB to over 400 MB on a large
+repository. drygate starts the scan at the session's first tool call and drops it after five
+minutes without one. The first call, and the first after a drop, waits for the scan: 0.8
+seconds on a repository with 257 source files. Until then a jscpd on an empty directory
+answers the client, and it stops after five minutes too.
+
+The scan is as old as the server's last start. After editing files, the agent calls
+`check_current_directory` to scan again.
+
+This applies to Claude Code. The server added by hand in Codex is jscpd itself: it scans at
+session start and holds the scan until the session ends.
+
 ## Configuration
 
 A `.jscpd.json` at the repository root replaces drygate's defaults: the ignore list,
@@ -116,11 +130,12 @@ To keep a deliberate duplicate out of the report, wrap it in comments the check 
 ## Development
 
 ```sh
-node --test tests/drygate.test.js
+node --test tests/drygate.test.js tests/mcp.test.js
 ```
 
-The tests run the hook against real git repositories and a real jscpd, which they install
-once through the hook's own install path.
+The hook's tests run against real git repositories and a real jscpd, which they install
+once through the hook's own install path. The MCP server's tests use a fake jscpd that
+records when and where it is started.
 
 ## License
 
