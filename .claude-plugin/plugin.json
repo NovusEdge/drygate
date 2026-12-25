@@ -1,7 +1,7 @@
 {
   "name": "drygate",
   "displayName": "drygate",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Warns at the end of a turn that added duplicated code, using jscpd, and gives the agent jscpd's MCP tools to check for existing code first.",
   "author": {
     "name": "NovusEdge"

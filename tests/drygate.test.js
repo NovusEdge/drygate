@@ -85,7 +85,13 @@ function repo(files) {
   git('config', 'user.name', 't');
   write(dir, files);
   git('add', '-A');
-  git('commit', '-qm', 'init');
+  // Dated before the session: the hook reads commit times in whole seconds, so
+  // a commit made just before the session starts would count as the session's.
+  execFileSync('git', ['commit', '-qm', 'init'], {
+    cwd: dir,
+    stdio: 'ignore',
+    env: { ...process.env, GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' },
+  });
   return { dir, git };
 }
 
@@ -253,6 +259,78 @@ test('resume takes a new snapshot, so code pulled in between does not warn', () 
   git('commit', '-qm', 'pulled');
   s.start('resume');
   assert.equal(s.stop(), null);
+});
+
+// A copy on a branch of its own, committed in another worktree. Committed in
+// `dir`, it would be in the reflog the hook reads as the session's own work.
+function teammatesCopy(git) {
+  const theirs = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'drygate-theirs-')), 'tree');
+  git('worktree', 'add', '-q', '-b', 'theirs', theirs);
+  write(theirs, { 'src/teammate.js': PARSER.replace('parseUser', 'parseTeam') });
+  git('-C', theirs, 'add', '-A');
+  git('-C', theirs, 'commit', '-qm', 'theirs');
+  git('worktree', 'remove', theirs);
+}
+
+for (const [how, bring] of [
+  ['a merge', (git) => git('merge', '-q', '--no-ff', '-m', 'merge', 'theirs')],
+  [
+    'a merge committed by hand',
+    (git) => {
+      git('merge', '-q', '--no-ff', '--no-commit', 'theirs');
+      git('commit', '-qm', 'merge');
+    },
+  ],
+  [
+    'a fast-forward',
+    (git) => {
+      git('reset', '-q', '--hard', 'HEAD~1');
+      git('merge', '-q', '--ff-only', 'theirs');
+    },
+  ],
+  ['a branch switch', (git) => git('switch', '-q', 'theirs')],
+  ['a rebase', (git) => git('rebase', '-q', 'theirs')],
+  ['a pull with rebase', (git) => git('pull', '-q', '--rebase', '.', 'theirs')],
+]) {
+  test(`a copy that ${how} brought in does not warn, and the session's own work next to it does`, () => {
+    const { dir, git } = repo({ 'src/a.js': PARSER });
+    teammatesCopy(git);
+    const s = session(dir);
+    s.start();
+    write(dir, { 'src/sum.js': OTHER });
+    git('add', '-A');
+    git('commit', '-qm', 'mine');
+    bring(git);
+    assert.equal(s.stop(), null);
+    write(dir, { 'src/b.js': PARSER.replace('parseUser', 'parseAdmin') });
+    assert.match(s.stop()?.systemMessage ?? '', /src\/b\.js/);
+  });
+}
+
+test('a copy the session committed still warns after its branch was merged in the same turn', () => {
+  const { dir, git } = repo({ 'src/a.js': PARSER });
+  git('branch', '-M', 'main');
+  const s = session(dir);
+  s.start();
+  git('switch', '-qc', 'mine');
+  write(dir, { 'src/b.js': PARSER.replace('parseUser', 'parseAdmin') });
+  git('add', '-A');
+  git('commit', '-qm', 'copy');
+  git('switch', '-q', 'main');
+  git('merge', '-q', '--no-ff', '-m', 'merge', 'mine');
+  assert.match(s.stop()?.systemMessage ?? '', /src\/b\.js/);
+});
+
+test('a copy still warns in a repository that keeps no reflog', () => {
+  const { dir, git } = repo({ 'src/a.js': PARSER });
+  git('config', 'core.logAllRefUpdates', 'false');
+  fs.rmSync(path.join(dir, '.git', 'logs'), { recursive: true, force: true });
+  const s = session(dir);
+  s.start();
+  write(dir, { 'src/b.js': PARSER.replace('parseUser', 'parseAdmin') });
+  git('add', '-A');
+  git('commit', '-qm', 'copy');
+  assert.match(s.stop()?.systemMessage ?? '', WARN);
 });
 
 test('a repo cloned two levels deep inside the project is not scanned', () => {

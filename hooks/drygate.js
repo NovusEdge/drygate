@@ -116,6 +116,35 @@ function touchedSince(root, since) {
   });
 }
 
+// Reflog entries that put someone else's commits in the tree. A rebase, also
+// one that a pull does, writes such entries too, but each commit it copies is
+// the session's own. An entry of an unknown kind counts as the session's, so
+// that a tool that commits in its own way is still checked.
+const ARRIVED = /^(checkout|switch|reset|clone|merge|Branch|rebase|pull)\b/;
+const COPIED = /^(rebase|pull)\b.*?\((pick|reword|edit|squash|fixup|continue)\): /;
+
+// The files the session wrote since `since`: what is uncommitted, and what was
+// committed in this working tree. Null when git kept no reflog to tell from.
+// Author and branch say nothing here: agents share one git identity, and a turn
+// can end with its own work already merged. Of a merge commit made by hand,
+// only the files that differ from every parent count.
+function writtenSince(root, since) {
+  const reflog = jscpd.git(root, ['log', '-g', '-z', '--no-show-signature', '--date=unix', '--format=%gd%x09%H%x09%gs', 'HEAD']);
+  if (!reflog.length) return null;
+  const commits = [];
+  for (const entry of reflog) {
+    const [at, commit, ...what] = entry.split('\t');
+    const did = what.join('\t');
+    // The reflog has whole seconds.
+    const when = Number(/@\{(\d+)\}/.exec(at)?.[1] ?? Infinity);
+    if (when >= Math.floor(since / 1000) && (!ARRIVED.test(did) || COPIED.test(did))) commits.push(commit);
+  }
+  const committed = commits.length
+    ? jscpd.git(root, ['diff-tree', '--stdin', '--root', '-r', '-c', '-z', '--no-commit-id', '--name-only'], `${commits.join('\n')}\n`)
+    : [];
+  return new Set([...committed, ...changes(root).map((f) => f.split('\0')[0])]);
+}
+
 function save(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   // Stop polls for this file, so it must appear only once complete.
@@ -143,7 +172,7 @@ function runSnapshotJob() {
     }
     const clones = scan(root, { allowInstall: true, timeout: 300_000, ignore });
     if (!clones) throw new Error('jscpd is not installed and could not be installed');
-    save(state.snapshot, tally(clones));
+    save(state.snapshot, { ...tally(clones), since });
   } catch (e) {
     fs.writeFileSync(state.error, e.message);
   }
@@ -216,15 +245,19 @@ function stop(input, root, state) {
   }
   const fp = fingerprint(root);
   if (fs.existsSync(state.passed) && fs.readFileSync(state.passed, 'utf8') === fp) return null;
+  const since = Date.now();
   const clones = scan(root, { allowInstall: false, timeout: STOP_SCAN_TIMEOUT });
   if (!clones) {
     startSnapshot(root, state);
     throw new Error('jscpd is being installed in the background');
   }
   const before = JSON.parse(fs.readFileSync(state.snapshot, 'utf8'));
-  const found = added(before, clones);
+  // A snapshot from an earlier version of drygate has no `since`.
+  const written = before.since ? writtenSince(root, before.since) : null;
+  const isWritten = (f) => written.has(f.name.split(path.sep).join('/'));
+  const found = added(before, clones).filter((c) => !written || isWritten(c.firstFile) || isWritten(c.secondFile));
   // The snapshot always moves forward, so each duplicate is reported once.
-  save(state.snapshot, tally(clones));
+  save(state.snapshot, { ...tally(clones), since });
   fs.writeFileSync(state.passed, fp);
   if (!found.length) return null;
   const list = found.map((c) => describe(root, c)).join('\n');
