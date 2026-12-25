@@ -90,9 +90,10 @@ function gitRoot(dir) {
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
-function git(root, args) {
+function git(root, args, input) {
   const r = spawnSync('git', ['-c', 'core.quotepath=false', ...args], {
     cwd: root,
+    input,
     encoding: 'utf8',
     maxBuffer: 256 << 20,
   });

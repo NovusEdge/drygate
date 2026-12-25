@@ -64,6 +64,10 @@ each copy is reported once.
 - A third copy of code that was already duplicated is reported.
 - A copy the agent commits before it stops is still reported. drygate compares against the
   snapshot, not against `HEAD`.
+- A copy that a merge, pull, rebase or branch switch brought in is not reported. One of its
+  two files must have been written in this working tree since the last check: changed and
+  not committed, or in a commit that `HEAD`'s reflog shows was made here. Without a reflog,
+  every new copy is reported.
 - A copy with its local names changed still counts (renamed-identifier matching).
 - On resume, drygate takes a new snapshot, so commits pulled in between are not reported.
   Uncommitted changes since the last check stay out of it: a turn the user interrupted had
@@ -123,6 +127,10 @@ To keep a deliberate duplicate out of the report, wrap it in comments the check 
 - A clone that existed before the session, in a file the agent edits before the start
   snapshot finishes, counts as new and is reported once. The snapshot takes a few seconds at most,
   and in an interactive session the first edit comes after the user's first prompt.
+- A copy that a subagent commits in another worktree is not reported when the session merges
+  it: git records it like anyone else's merge.
+- A merged copy is still reported when the session also changed one of its two files, even in
+  an unrelated line.
 - The sweep reads every file in scope with a model. It reports the batch and line counts
   first and asks before sweeping more than 300,000 lines.
 - Tested on Linux. macOS and Windows are untested.

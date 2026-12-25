@@ -1,6 +1,6 @@
 {
   "name": "drygate",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Warns at the end of a turn that added duplicated code, using jscpd.",
   "author": {
     "name": "NovusEdge",
